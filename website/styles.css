@@ -302,6 +302,8 @@ footer { border-top: 1px solid var(--ink); }
 .foot { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 32px; padding: 56px var(--pad) 40px; }
 .foot__brand .brand { font-size: 19px; margin-bottom: 14px; }
 .foot__brand p { color: var(--muted); font-size: 13.5px; line-height: 1.6; max-width: 34ch; margin: 0; }
+.foot__badges { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px; }
+.foot__badges img { display: block; max-width: 100%; height: auto; }
 .foot__col h4 { margin: 0 0 14px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .foot__col a { display: block; padding: 5px 0; font-size: 14px; color: var(--ink-soft); transition: color 0.15s; }
 .foot__col a:hover { color: var(--accent); }
