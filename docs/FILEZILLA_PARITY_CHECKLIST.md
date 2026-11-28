@@ -30,6 +30,7 @@ Legend: `[x]` done · `[~]` partial · `[ ]` todo.
 - [x] SFTP agent support (SSH_AUTH_SOCK) - tried before password/key when enabled
 - [ ] SFTP multiple keys (global key list)
 - [x] SFTP compression (zlib, opt-in)
+- [ ] FTP "Account" logon type (ACCT command)
 
 ## Site Manager - Advanced tab
 - [x] Default local directory (per site) - auto-opens on connect
@@ -39,6 +40,10 @@ Legend: `[x]` done · `[~]` partial · `[ ]` todo.
 - [x] Synchronized browsing
 - [x] Directory comparison
 - [x] Adjust server time offset (per site; applied to SFTP listing times)
+- [x] Duplicate site (copies the keychain password too)
+- [ ] Site folders, export selected sites
+- [ ] Site comments and background colour
+- [ ] Quickconnect history
 
 ## Transfers
 - [x] Recursive folder upload/download
@@ -56,6 +61,9 @@ Legend: `[x]` done · `[~]` partial · `[ ]` todo.
 - [x] Invalid-character filtering in filenames (configurable + replacement char);
   path-traversal/absolute names always rejected on download - **security**
 - [x] FTP transfer type (Auto/ASCII/Binary) + filetype classification (resume forces binary)
+- [ ] Persist the pending queue across restarts; export / import queue
+- [ ] Action after queue completes (notify / disconnect / sleep / quit)
+- [ ] Manual transfer dialog
 
 ## Interface
 - [x] Dark / light theme
@@ -76,8 +84,23 @@ Legend: `[x]` done · `[~]` partial · `[ ]` todo.
 - [x] Force refresh (F5) - re-fetches both panes
 - [x] Momentary (instantaneous) transfer speed
 - [x] Prevent system sleep during transfers (macOS caffeinate / Linux systemd-inhibit)
+- [ ] Multi-select (Ctrl/Shift-click) with batch transfer / delete
+- [ ] Local / remote directory tree views
+- [ ] Rule-based filename filters (FileZilla filter sets; substring filter only today)
+- [ ] Directory comparison: hide identical files
+- [ ] Status bar: selected count and total size
+- [ ] Keyboard shortcuts beyond F5 (Site Manager, new/close tab, etc.)
+- [x] Copy URL to clipboard (remote; no password, port only when non-default)
 - [~] On-startup behaviour - setting stored; opens the connection menu (tab restore
   not yet persisted)
+
+## File operations
+- [x] Remote delete / rename / create folder on SFTP, FTP and FTPS
+- [x] Delete non-empty remote folders (recursive; symlinks removed, not followed)
+- [x] File permissions dialog (chmod), including recursive with files / folders / both
+- [x] Create empty file (local / remote; never overwrites)
+- [ ] Remote file search
+- [ ] Custom FTP command ("Enter custom command")
 
 ## File editing
 - [x] Open file with OS default app ("Open with…") - local direct, remote via temp download
@@ -96,12 +119,14 @@ Legend: `[x]` done · `[~]` partial · `[ ]` todo.
 - [x] Durable logs (SQLite) + per-site filtering
 - [ ] Split FTPS cert-trust from hostname check (LOW, audit nit)
 - [x] Log to file (mirror log lines to a chosen path)
-- [ ] Master-password equivalent already covered by keychain (n/a)
+- [x] Master password: not needed, secrets live in the OS keychain
 
 ## Misc
 - [x] Import FileZilla `sitemanager.xml` (Site Manager → import icon)
 - [x] Directory-comparison size threshold
 - [x] Debug page (version / OS / paths / session count)
-- [~] Check for updates - opens the releases page (no in-app auto-download)
+- [ ] Open from the command line / URL (`sftp://user@host`)
+- [ ] Export / import settings
+- [x] Check for updates - signed in-app updater (download, install, confirm restart)
 - [~] Language / i18n - scaffolding in place (locale setting + `t()` lookup +
   English/Spanish starter dictionaries; full string coverage is incremental)
