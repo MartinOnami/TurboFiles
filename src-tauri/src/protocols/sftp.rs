@@ -96,6 +96,30 @@ impl SftpClient {
     }
 }
 
+/// Open an interactive PTY shell on a fresh SSH connection. Reuses
+/// [`SftpClient::connect`] so proxy, host-key verification and every auth
+/// method behave exactly as they do for SFTP. The session is switched to
+/// non-blocking so one thread can interleave reads and writes. Also returns the
+/// host-key fingerprint so the caller can remember it (trust-on-first-use).
+pub(crate) fn open_shell(
+    req: &ConnectionRequest,
+    cols: u32,
+    rows: u32,
+) -> Result<(Session, ssh2::Channel, String)> {
+    let SftpClient {
+        session,
+        fingerprint,
+        ..
+    } = SftpClient::connect(req)?;
+    let mut channel = session.channel_session()?;
+    channel.handle_extended_data(ssh2::ExtendedData::Merge)?;
+    channel.request_pty("xterm-256color", None, Some((cols, rows, 0, 0)))?;
+    channel.shell()?;
+    session.set_keepalive(false, 30);
+    session.set_blocking(false);
+    Ok((session, channel, fingerprint))
+}
+
 /// Route authentication based on the requested logon type.
 fn authenticate(session: &mut ssh2::Session, req: &ConnectionRequest) -> Result<()> {
     // Try the SSH agent first when enabled - succeeds silently if a loaded key
@@ -369,12 +393,38 @@ impl RemoteFs for SftpClient {
 
     fn delete(&mut self, path: &str) -> Result<()> {
         let sftp = self.session.sftp()?;
-        let stat = sftp.stat(Path::new(path))?;
+        // lstat: a symlink to a directory is unlinked, not rmdir'd (which fails).
+        let stat = sftp.lstat(Path::new(path))?;
         if stat.is_dir() {
             sftp.rmdir(Path::new(path))?;
         } else {
             sftp.unlink(Path::new(path))?;
         }
+        Ok(())
+    }
+
+    fn chmod(&mut self, path: &str, mode: u32) -> Result<()> {
+        let stat = ssh2::FileStat {
+            size: None,
+            uid: None,
+            gid: None,
+            perm: Some(mode),
+            atime: None,
+            mtime: None,
+        };
+        self.session.sftp()?.setstat(Path::new(path), stat)?;
+        Ok(())
+    }
+
+    fn create_file(&mut self, path: &str) -> Result<()> {
+        use ssh2::{OpenFlags, OpenType};
+        // EXCLUSIVE: fail instead of truncating a file that already exists.
+        self.session.sftp()?.open_mode(
+            Path::new(path),
+            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUSIVE,
+            0o644,
+            OpenType::File,
+        )?;
         Ok(())
     }
 
@@ -457,7 +507,7 @@ fn format_perms(mode: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::format_perms;
+    use super::*;
 
     #[test]
     fn formats_regular_file() {
@@ -473,5 +523,38 @@ mod tests {
     #[test]
     fn formats_symlink() {
         assert_eq!(format_perms(0o120777), "lrwxrwxrwx");
+    }
+
+    /// Live check against a real server: set TURBOFILES_SSH_TEST_PORT, _USER,
+    /// _KEY and _DIR (a scratch folder on that server), then
+    /// `cargo test -- --ignored sftp_live`.
+    #[test]
+    #[ignore]
+    fn sftp_live_chmod_and_create_file() {
+        let env = |k: &str| std::env::var(format!("TURBOFILES_SSH_TEST_{k}")).unwrap();
+        let req: ConnectionRequest = serde_json::from_value(serde_json::json!({
+            "protocol": "sftp", "host": "127.0.0.1", "port": env("PORT").parse::<u16>().unwrap(),
+            "username": env("USER"), "logonType": "key",
+            "privateKey": std::fs::read_to_string(env("KEY")).unwrap(),
+        }))
+        .unwrap();
+        let mut c = SftpClient::connect(&req).unwrap();
+        let f = format!("{}/new.txt", env("DIR"));
+        c.create_file(&f).unwrap();
+        assert!(
+            c.create_file(&f).is_err(),
+            "must not overwrite an existing file"
+        );
+        c.chmod(&f, 0o600).unwrap();
+        let mode = c
+            .session
+            .sftp()
+            .unwrap()
+            .stat(Path::new(&f))
+            .unwrap()
+            .perm
+            .unwrap();
+        assert_eq!(mode & 0o777, 0o600);
+        c.delete(&f).unwrap();
     }
 }

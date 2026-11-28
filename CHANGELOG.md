@@ -3,6 +3,40 @@
 All notable changes to TurboFiles are documented here.
 This project adheres to [Semantic Versioning](https://semver.org) and [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+### Added
+- SSH terminal: open a shell on its own, without a file session. Hover an SFTP
+  site in the Site Manager and click the terminal icon (or right-click > Open
+  SSH terminal), or type a login in the quick-connect bar and click SSH (Save
+  stores the login, with the password in the OS keychain). Each shell gets its
+  own tab. On a connected file tab, the terminal icon switches between files
+  and a shell. Auth, proxy and host-key checks match file sessions.
+- Plain-English commands: type a request in the terminal's Ask bar ("show the
+  10 biggest files in /var/www") and the assistant's model writes the command at
+  the prompt. Nothing runs until you press Enter.
+- File permissions: right-click a remote file or folder > File permissions to
+  change its mode with a read/write/execute grid or a number (e.g. 755). For
+  folders, recurse into subdirectories and apply to files, folders, or both.
+- Create new file (local and remote panes), Copy URL to clipboard (remote), and
+  Duplicate in the Site Manager's right-click menu (copies the saved password).
+- Terminal: save the session output, including scrollback, to a text file.
+- What's new: the welcome tour now walks through the SSH terminal and the
+  file-management fixes. Replay it any time from the sparkle icon at the bottom
+  of the sidebar.
+
+### Fixed
+- FTP/FTPS: delete, rename and create-folder now work (they previously failed with
+  "not supported by this protocol"). This also fixes recursive folder uploads into
+  new FTP directories.
+- Deleting a non-empty remote folder now removes it with its contents, matching
+  FileZilla and local deletes. Symlinks are removed, never followed.
+- Failed delete/rename/create-folder actions are reported in the message log
+  instead of failing silently.
+
+### Security
+- Development tooling updated (vite, vitest, typescript-eslint) to clear every
+  npm audit advisory. The shipped app was not affected.
+
 ## [0.1.7] - 2026-07-14
 ### Changed
 - Rebrand: the maintainer/publisher is now GoWP (was xFusion), and the product

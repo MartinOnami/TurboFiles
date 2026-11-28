@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { DirEntry, LogEntry, Session, Site, Transfer } from "@/lib/types";
+import type { DirEntry, LogEntry, Session, Site, TermTarget, Transfer } from "@/lib/types";
 
 /**
  * Sentinel for `editSiteRequest`: asks the Site Manager to open a blank
@@ -17,6 +17,15 @@ export interface Tab {
   remoteEntries: DirEntry[];
   /** Id of the saved site this session came from, if any (for "connected" badges). */
   siteId?: string;
+  /** An SSH terminal is open for this tab (kept mounted while hidden). */
+  terminal?: boolean;
+  /** The tab currently shows its terminal instead of the file panes. */
+  showTerminal?: boolean;
+  /**
+   * Set for a standalone SSH tab (no file session). Held in memory only and
+   * never persisted; a "direct" login may carry the typed password.
+   */
+  ssh?: TermTarget;
 }
 
 interface AppState {
@@ -56,7 +65,9 @@ export const useStore = create<AppState>((set) => ({
   setSites: (sites) => set({ sites }),
   requestEditSite: (editSiteRequest) => set({ editSiteRequest }),
   setLocal: (localPath, localEntries) => set({ localPath, localEntries }),
-  addTab: (tab) => set((s) => ({ tabs: [...s.tabs, tab], activeTabId: tab.id })),
+  // Replace a tab with the same id rather than duplicating it.
+  addTab: (tab) =>
+    set((s) => ({ tabs: [...s.tabs.filter((t) => t.id !== tab.id), tab], activeTabId: tab.id })),
   closeTab: (id) =>
     set((s) => {
       const tabs = s.tabs.filter((t) => t.id !== id);

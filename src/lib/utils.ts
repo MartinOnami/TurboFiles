@@ -94,3 +94,29 @@ export function scopeColor(scope: string): string {
   for (let i = 0; i < scope.length; i++) h = (h * 31 + scope.charCodeAt(i)) >>> 0;
   return SCOPE_PALETTE[h % SCOPE_PALETTE.length];
 }
+
+/**
+ * ls-style permissions ("drwxr-xr-x" or "rw-r--r--") to octal ("755"); null when
+ * the string isn't in that form. Setuid/sticky letters count as execute.
+ */
+export function permsToOctal(perms?: string | null): string | null {
+  const p = perms?.slice(-9) ?? "";
+  if (!/^([r-][w-][xsStT-]){3}$/.test(p)) return null;
+  let out = "";
+  for (let i = 0; i < 9; i += 3) {
+    out += (p[i] === "r" ? 4 : 0) + (p[i + 1] === "w" ? 2 : 0) + ("xst".includes(p[i + 2]) ? 1 : 0);
+  }
+  return out;
+}
+
+const DEFAULT_PORT: Record<string, number> = { sftp: 22, ftp: 21, ftps: 21 };
+
+/** FileZilla-style URL for a remote path ("sftp://user@host:2222/a%20b"), no password. */
+export function remoteUrl(
+  s: { protocol: string; host: string; port?: number; username: string },
+  path: string,
+): string {
+  const port = s.port && s.port !== DEFAULT_PORT[s.protocol] ? `:${s.port}` : "";
+  const user = s.username ? `${encodeURIComponent(s.username)}@` : "";
+  return `${s.protocol}://${user}${s.host}${port}${encodeURI(path.startsWith("/") ? path : `/${path}`)}`;
+}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FolderOpen, Plug, Save } from "lucide-react";
+import { FolderOpen, Plug, Save, SquareTerminal } from "lucide-react";
 import type { FtpEncryption, LogonType, Protocol } from "@/lib/types";
 import { api, isTauri, pickKeyFile } from "@/lib/api";
 import { Button } from "./ui/Button";
@@ -47,11 +47,19 @@ export type ConnReq = {
 export interface ConnectionBarProps {
   onConnect: (req: ConnReq) => void;
   onSave?: (req: ConnReq) => void;
+  /** Open a standalone SSH terminal with these details (SFTP only). */
+  onSsh?: (req: ConnReq) => void;
   connecting?: boolean;
   saving?: boolean;
 }
 
-export function ConnectionBar({ onConnect, onSave, connecting, saving }: ConnectionBarProps) {
+export function ConnectionBar({
+  onConnect,
+  onSave,
+  onSsh,
+  connecting,
+  saving,
+}: ConnectionBarProps) {
   const [protocol, setProtocol] = useState<Protocol>("sftp");
   const [host, setHost] = useState("");
   const [port, setPort] = useState(22);
@@ -267,6 +275,20 @@ export function ConnectionBar({ onConnect, onSave, connecting, saving }: Connect
         >
           <Save size={13} />
           Save
+        </Button>
+      )}
+      {onSsh && protocol === "sftp" && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="shrink-0 self-end"
+          onClick={() => onSsh(req())}
+          disabled={!host}
+          title="Open an SSH terminal with these details"
+        >
+          <SquareTerminal size={13} />
+          SSH
         </Button>
       )}
       <Button

@@ -95,6 +95,24 @@ pub fn rename_local(from: String, to: String) -> Result<()> {
     Ok(())
 }
 
+/// Create an empty local file; fails if something already exists at `path`.
+#[tauri::command]
+pub fn create_local_file(path: String) -> Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    Ok(())
+}
+
+/// Write text to a path the user picked in a save dialog (e.g. a terminal
+/// transcript).
+#[tauri::command]
+pub fn save_text_file(path: String, contents: String) -> Result<()> {
+    std::fs::write(&path, contents)?;
+    Ok(())
+}
+
 /// Create a local directory (and all missing parents).
 #[tauri::command]
 pub fn mkdir_local(path: String) -> Result<()> {

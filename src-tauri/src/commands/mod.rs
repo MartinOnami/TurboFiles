@@ -9,5 +9,6 @@ pub mod connection;
 pub mod fs_local;
 pub mod history;
 pub mod sites;
+pub mod terminal;
 pub mod transfer;
 pub mod update;

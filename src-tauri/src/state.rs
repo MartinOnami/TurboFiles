@@ -33,6 +33,9 @@ pub struct AppState {
     /// lets a re-open reset the baseline. The content hash means merely opening or
     /// closing a file (which can bump mtime) is not mistaken for an edit.
     pub edit_watches: Mutex<HashMap<String, (u64, u64)>>,
+    /// Open SSH terminals: terminal id -> command queue of its I/O thread.
+    pub terminals:
+        Mutex<HashMap<String, std::sync::mpsc::Sender<crate::commands::terminal::TermCmd>>>,
 }
 
 /// Download/upload speed caps in bytes per second (0 means no limit).
@@ -78,6 +81,7 @@ impl AppState {
             sleep_guard: Mutex::new(None),
             log_file: Mutex::new(None),
             edit_watches: Mutex::new(HashMap::new()),
+            terminals: Mutex::new(HashMap::new()),
         })
     }
 

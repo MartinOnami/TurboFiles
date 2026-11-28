@@ -47,6 +47,16 @@ pub fn connect(req: &ConnectionRequest) -> Result<Box<dyn RemoteFs>> {
     }
 }
 
+/// Open an interactive SSH shell (PTY) for the terminal, plus the server's
+/// host-key fingerprint. SFTP (SSH) requests only.
+pub fn open_shell(
+    req: &ConnectionRequest,
+    cols: u32,
+    rows: u32,
+) -> Result<(ssh2::Session, ssh2::Channel, String)> {
+    sftp::open_shell(&sanitize(req), cols, rows)
+}
+
 /// Strip URL schemes and trailing slashes from the host field so users can
 /// paste URLs like `ftp://example.com` without getting a connect error.
 fn sanitize(req: &ConnectionRequest) -> ConnectionRequest {

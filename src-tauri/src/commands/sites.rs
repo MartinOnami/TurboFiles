@@ -1,6 +1,6 @@
 use tauri::State;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::models::Site;
 use crate::state::AppState;
 use crate::storage::keychain;
@@ -23,6 +23,23 @@ pub fn save_site(
     site.has_stored_secret = non_empty_secret.is_some() || site.has_stored_secret;
     let saved = state.sites.upsert(site)?;
     if let Some(secret) = non_empty_secret {
+        keychain::set_secret(&saved.id, &secret)?;
+    }
+    Ok(saved)
+}
+
+/// Copy a site as "<name> (copy)", including its keychain secret.
+#[tauri::command]
+pub fn duplicate_site(id: String, state: State<'_, AppState>) -> Result<Site> {
+    let mut site = state
+        .sites
+        .get(&id)?
+        .ok_or_else(|| Error::Invalid(format!("site {id} not found")))?;
+    let secret = keychain::get_secret(&id)?.filter(|s| !s.is_empty());
+    site.id = String::new(); // upsert assigns a fresh id
+    site.name = format!("{} (copy)", site.name);
+    let saved = state.sites.upsert(site)?;
+    if let Some(secret) = secret {
         keychain::set_secret(&saved.id, &secret)?;
     }
     Ok(saved)

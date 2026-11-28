@@ -1,17 +1,19 @@
 import { useState } from "react";
-import { ArrowUp, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowUp, ChevronDown, ShieldCheck, Sparkles, SquareTerminal, Trash2 } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 
 export interface OnboardingProps {
   /** Called when onboarding is dismissed (persist the flag in the caller). */
   onContinue: () => void;
+  /** Open on the step with this visual (e.g. "terminal" for What's new). */
+  startAt?: OnbStep["visual"];
 }
 
 interface OnbStep {
   badge: string;
   title: string;
   body: string;
-  visual: "panes" | "secure" | "assistant";
+  visual: "panes" | "secure" | "assistant" | "terminal" | "fileops";
 }
 
 const STEPS: OnbStep[] = [
@@ -33,6 +35,18 @@ const STEPS: OnbStep[] = [
     body: "Ask TurboFiles in plain English to open folders, move files, read logs, or audit a site for security issues. Bring your own key or run a local model. Reads happen automatically, and anything that changes files asks you first.",
     visual: "assistant",
   },
+  {
+    badge: "New",
+    title: "An SSH terminal on every server",
+    body: "Hover any SFTP site in the Site Manager and click the terminal icon, or type a login in the quick-connect bar and click SSH. The shell opens in its own tab, and Save keeps the login. Type what you want in plain English in the Ask bar and TurboFiles writes the command at the prompt; you review it and press Enter to run it.",
+    visual: "terminal",
+  },
+  {
+    badge: "Improved",
+    title: "Manage remote files on any protocol",
+    body: "Right-click a remote file or folder to rename or delete it, or use the new-folder button above the remote pane. This now works on FTP and FTPS as well as SFTP. Deleting a folder removes everything inside it after you confirm, and if anything fails, the reason shows in the Logs.",
+    visual: "fileops",
+  },
 ];
 
 /**
@@ -40,8 +54,13 @@ const STEPS: OnbStep[] = [
  * carries the copy and controls; the right half is a deep-blue gradient hero with
  * a stylized TurboFiles app mockup that changes per step.
  */
-export function Onboarding({ onContinue }: OnboardingProps) {
-  const [step, setStep] = useState(0);
+export function Onboarding({ onContinue, startAt }: OnboardingProps) {
+  const [step, setStep] = useState(() =>
+    Math.max(
+      0,
+      STEPS.findIndex((x) => x.visual === startAt),
+    ),
+  );
   const [dontShow, setDontShow] = useState(false);
   const s = STEPS[step];
   const last = step === STEPS.length - 1;
@@ -130,15 +149,34 @@ function HeroVisual({ visual }: { visual: OnbStep["visual"] }) {
           </div>
         </div>
 
-        {/* dual panes */}
-        <div className="flex h-[300px]">
-          <Pane title="Local site" rows={6} />
-          <div className="flex w-10 shrink-0 flex-col items-center justify-center gap-2 bg-slate-50/60">
-            <Chip>→</Chip>
-            <Chip>←</Chip>
+        {visual === "terminal" ? (
+          <TerminalMock />
+        ) : (
+          /* dual panes */
+          <div className="flex h-[300px]">
+            <Pane title="Local site" rows={6} />
+            <div className="flex w-10 shrink-0 flex-col items-center justify-center gap-2 bg-slate-50/60">
+              <Chip>→</Chip>
+              <Chip>←</Chip>
+            </div>
+            <Pane title="Remote site" rows={6} remote />
           </div>
-          <Pane title="Remote site" rows={6} remote />
-        </div>
+        )}
+
+        {/* the remote pane's right-click menu, as in the app */}
+        {visual === "fileops" && (
+          <div className="absolute right-6 top-[34%] w-[210px] rounded-lg bg-white py-1 text-[11px] text-slate-700 shadow-xl ring-1 ring-black/10">
+            <div className="px-3 py-1">Open</div>
+            <div className="my-1 border-t border-slate-100" />
+            <div className="px-3 py-1">Rename</div>
+            <div className="flex items-center gap-1.5 bg-red-50 px-3 py-1 text-red-600">
+              <Trash2 size={11} /> Delete
+            </div>
+            <div className="mx-2 mb-1 mt-1.5 rounded-md bg-slate-50 px-2 py-1.5 text-[10px] text-slate-500">
+              Delete &quot;old-site&quot; and everything in it?
+            </div>
+          </div>
+        )}
 
         {/* per-step accent overlay sits just under the remote-site rows */}
         {visual === "secure" && (
@@ -178,6 +216,51 @@ function HeroVisual({ visual }: { visual: OnbStep["visual"] }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A session tab with its terminal button called out, above a running shell. */
+function TerminalMock() {
+  const prompt = (
+    <>
+      <span className="text-emerald-400">deploy@web-01</span>:
+      <span className="text-sky-400">~</span>${" "}
+    </>
+  );
+  return (
+    <div className="flex h-[300px] flex-col">
+      <div className="flex items-end gap-2 border-b border-slate-100 bg-slate-50 px-3 pt-2">
+        <div className="flex items-center gap-1.5 rounded-t-md border border-b-0 border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-700">
+          <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+          deploy@web-01
+          <span className="relative rounded p-0.5 text-blue-600 ring-2 ring-blue-500/70">
+            <SquareTerminal size={11} />
+            <span className="absolute -inset-1 animate-ping rounded ring-2 ring-blue-400/40" />
+          </span>
+          <ChevronDown size={10} className="text-slate-400" />
+        </div>
+        <span className="mb-1.5 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-medium text-white">
+          click to open a shell
+        </span>
+      </div>
+      <div className="flex-1 bg-[#0b0d12] p-3 font-mono text-[11px] leading-5 text-slate-200">
+        <div>{prompt}uptime</div>
+        <div className="text-slate-400">14:32 up 41 days, load average: 0.12 0.09 0.05</div>
+        <div>{prompt}sudo systemctl reload nginx</div>
+        <div>{prompt}tail -n 1 /var/log/nginx/error.log</div>
+        <div className="text-slate-400">(no new errors)</div>
+        <div>
+          {prompt}du -ah /var/www | sort -rh | head -n 10
+          <span className="inline-block h-3 w-1.5 translate-y-0.5 animate-pulse bg-slate-200" />
+        </div>
+      </div>
+      {/* the Ask bar: plain English in, a command typed at the prompt */}
+      <div className="flex items-center gap-2 border-t border-white/10 bg-[#0b0d12] px-3 py-2 text-[11px]">
+        <Sparkles size={12} className="text-blue-400" />
+        <span className="flex-1 text-slate-300">show the 10 biggest files in /var/www</span>
+        <span className="text-slate-500">press Enter to run</span>
+      </div>
     </div>
   );
 }

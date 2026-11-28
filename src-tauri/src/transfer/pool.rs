@@ -45,6 +45,11 @@ impl ConnectionPool {
         })
     }
 
+    /// The resolved connection request (credentials in memory only).
+    pub fn request(&self) -> &ConnectionRequest {
+        &self.request
+    }
+
     /// Maximum concurrent transfers this pool allows.
     pub fn max(&self) -> usize {
         self.max

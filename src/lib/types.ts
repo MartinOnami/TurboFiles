@@ -74,6 +74,20 @@ export interface Site {
 }
 
 /** Credentials supplied at connect time (never persisted unless `save` is set). */
+/** Where an SSH terminal gets its login (mirrors Rust `TermTarget`). */
+export type TermTarget =
+  | { kind: "session"; sessionId: string }
+  | {
+      kind: "site";
+      siteId: string;
+      /** One-shot password when the site has none stored. */
+      password?: string;
+      proxy?: ProxyConfig;
+      useAgent?: boolean;
+      timeoutSecs?: number;
+    }
+  | { kind: "direct"; req: ConnectionRequest };
+
 export interface ConnectionRequest {
   protocol: Protocol;
   host: string;
@@ -121,6 +135,7 @@ export interface Session {
   id: string;
   protocol: Protocol;
   host: string;
+  port: number;
   username: string;
   cwd: string;
 }

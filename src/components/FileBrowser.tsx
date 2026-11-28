@@ -3,8 +3,11 @@ import {
   ChevronUp,
   ExternalLink,
   File,
+  FilePlus,
   Folder,
   FolderPlus,
+  Link,
+  Lock,
   FolderUp,
   Loader2,
   RefreshCw,
@@ -38,6 +41,12 @@ export interface FileBrowserProps {
   onDelete?: (entry: DirEntry) => Promise<void>;
   onRename?: (entry: DirEntry, newName: string) => Promise<void>;
   onMkdir?: (parentPath: string, name: string) => Promise<void>;
+  /** Create an empty file in `parentPath`. */
+  onCreateFile?: (parentPath: string, name: string) => Promise<void>;
+  /** Open the permissions dialog for an entry (remote pane). */
+  onChmod?: (entry: DirEntry) => void;
+  /** Copy the entry's URL to the clipboard (remote pane). */
+  onCopyUrl?: (entry: DirEntry) => void;
   onRevealInFinder?: (path: string) => void;
   /** Open a file with the OS default application. */
   onOpenFile?: (entry: DirEntry) => void;
@@ -111,6 +120,9 @@ export function FileBrowser({
   onDelete,
   onRename,
   onMkdir,
+  onCreateFile,
+  onChmod,
+  onCopyUrl,
   onRevealInFinder,
   onOpenFile,
   onOpenFileWith,
@@ -192,7 +204,9 @@ export function FileBrowser({
     const entry = ctxMenu?.entry;
     setCtxMenu(null);
     if (!entry) return;
-    if (!confirmDelete || window.confirm(`Delete "${entry.name}"?`)) {
+    const what =
+      entry.kind === "directory" ? `"${entry.name}" and everything in it` : `"${entry.name}"`;
+    if (!confirmDelete || window.confirm(`Delete ${what}?`)) {
       onDelete?.(entry).catch(console.error);
     }
   };
@@ -201,6 +215,13 @@ export function FileBrowser({
     setCtxMenu(null);
     const name = window.prompt("New folder name:");
     if (name) onMkdir?.(path, name).catch(console.error);
+  };
+
+  // The backend refuses to overwrite, so an existing name just logs an error.
+  const handleCreateFile = () => {
+    setCtxMenu(null);
+    const name = window.prompt("New file name:");
+    if (name) onCreateFile?.(path, name).catch(console.error);
   };
 
   // ── Drag-and-drop between panes ──────────────────────────────────────────
@@ -455,6 +476,39 @@ export function FileBrowser({
               <FolderPlus size={11} /> Create directory
             </span>
           </CtxItem>
+          {onCreateFile && (
+            <CtxItem onClick={handleCreateFile}>
+              <span className="flex items-center gap-1.5">
+                <FilePlus size={11} /> Create new file
+              </span>
+            </CtxItem>
+          )}
+          {ctxMenu.entry && onCopyUrl && (
+            <CtxItem
+              onClick={() => {
+                const e = ctxMenu.entry!;
+                setCtxMenu(null);
+                onCopyUrl(e);
+              }}
+            >
+              <span className="flex items-center gap-1.5">
+                <Link size={11} /> Copy URL to clipboard
+              </span>
+            </CtxItem>
+          )}
+          {ctxMenu.entry && ctxMenu.entry.kind !== "symlink" && onChmod && (
+            <CtxItem
+              onClick={() => {
+                const e = ctxMenu.entry!;
+                setCtxMenu(null);
+                onChmod(e);
+              }}
+            >
+              <span className="flex items-center gap-1.5">
+                <Lock size={11} /> File permissions...
+              </span>
+            </CtxItem>
+          )}
           {!remote && onRevealInFinder && (
             <CtxItem
               onClick={() => {

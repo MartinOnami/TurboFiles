@@ -31,6 +31,9 @@ and the status bar shows a green lock.
   up a level.
 - Each pane's footer shows how many folders and files are listed and their total
   size.
+- **Right-click** a file or folder for more: rename, delete, create a folder or
+  an empty file, copy a file's URL, and (on the server) **File permissions** to
+  change who can read, write or run it.
 
 ## 4. Transfer files
 
@@ -49,12 +52,32 @@ plain text and never in the app's database.
 
 Saved sites appear in the left **Site Manager** sidebar.
 
-## 6. Switch theme
+## 6. Open an SSH terminal (new)
+
+- **Saved site:** hover an **SFTP** site in the Site Manager and click its
+  **terminal icon** (or right-click it and choose **Open SSH terminal**).
+- **New login:** in the quick-connect bar choose SFTP, enter host, port,
+  username and password, then click **SSH**. Click **Save** to keep the login
+  (the password goes to your OS keychain).
+
+Each shell opens in its own tab, with no file panes. Type `exit` or close the
+tab to end it. On a connected file tab, the terminal icon switches between your
+files and a shell on the same server.
+
+**Plain English:** type what you want in the **Ask** bar under the terminal, for
+example "show the 10 biggest files in /var/www". TurboFiles writes the command
+at the prompt so you can check or edit it, then you press **Enter** to run it.
+This uses the model you set up in **Settings > Assistant**.
+
+To see a walkthrough of new features, click the **sparkle icon** (What's new) at
+the bottom of the Site Manager sidebar.
+
+## 7. Switch theme
 
 Click the **sun/moon** icon in the top-right to toggle **light / dark** mode.
 TurboFiles remembers your choice and otherwise follows your system setting.
 
-## 7. Read the logs
+## 8. Read the logs
 
 The **Logs** tab (next to Transfer Queue) shows a timestamped record of
 connections, listings, and transfers - useful when something doesn't work.

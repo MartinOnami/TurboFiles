@@ -320,6 +320,8 @@ mod tests {
     #[derive(Default)]
     struct MockFs {
         mkdirs: Vec<String>,
+        deleted: Vec<String>,
+        chmods: Vec<String>,
         listings: std::collections::HashMap<String, Vec<DirEntry>>,
     }
 
@@ -352,6 +354,56 @@ mod tests {
             self.mkdirs.push(path.to_string());
             Ok(())
         }
+        fn delete(&mut self, path: &str) -> Result<()> {
+            self.deleted.push(path.to_string());
+            Ok(())
+        }
+        fn chmod(&mut self, path: &str, mode: u32) -> Result<()> {
+            self.chmods.push(format!("{path}={mode:o}"));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn chmod_tree_applies_to_the_chosen_kinds_and_skips_symlinks() {
+        let mut fs = MockFs::default();
+        let link = DirEntry {
+            kind: EntryKind::Symlink,
+            ..file("ln", "/d/ln", 0)
+        };
+        fs.listings.insert(
+            "/d".into(),
+            vec![file("a", "/d/a", 1), dir("sub", "/d/sub"), link],
+        );
+        fs.listings
+            .insert("/d/sub".into(), vec![file("b", "/d/sub/b", 1)]);
+
+        fs.chmod_tree("/d", 0o755, false, true).unwrap();
+        assert_eq!(fs.chmods, ["/d/sub=755", "/d=755"], "folders only");
+
+        fs.chmods.clear();
+        fs.chmod_tree("/d", 0o644, true, false).unwrap();
+        assert_eq!(fs.chmods, ["/d/a=644", "/d/sub/b=644"], "files only");
+    }
+
+    #[test]
+    fn delete_tree_goes_depth_first_and_never_follows_symlinks() {
+        let mut fs = MockFs::default();
+        let link = DirEntry {
+            kind: EntryKind::Symlink,
+            ..file("ln", "/d/ln", 0)
+        };
+        fs.listings.insert(
+            "/d".into(),
+            vec![file("a", "/d/a", 1), dir("sub", "/d/sub"), link],
+        );
+        fs.listings
+            .insert("/d/sub".into(), vec![file("b", "/d/sub/b", 1)]);
+        // A symlink's target listing must never be walked.
+        fs.listings
+            .insert("/d/ln".into(), vec![file("t", "/d/ln/t", 1)]);
+        fs.delete_tree("/d").unwrap();
+        assert_eq!(fs.deleted, ["/d/a", "/d/sub/b", "/d/sub", "/d/ln", "/d"]);
     }
 
     fn dir(name: &str, path: &str) -> DirEntry {

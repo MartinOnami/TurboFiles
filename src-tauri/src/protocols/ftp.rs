@@ -307,6 +307,46 @@ macro_rules! impl_ftp_remotefs {
                     .map_err(|e| $crate::error::Error::Remote(e.to_string()))
             }
 
+            fn delete(&mut self, path: &str) -> $crate::error::Result<()> {
+                // FTP has separate verbs for files (DELE) and directories (RMD).
+                self.inner
+                    .rm(path)
+                    .or_else(|_| self.inner.rmdir(path))
+                    .map_err(|e| $crate::error::Error::Remote(e.to_string()))
+            }
+
+            fn rename(&mut self, from: &str, to: &str) -> $crate::error::Result<()> {
+                self.inner
+                    .rename(from, to)
+                    .map_err(|e| $crate::error::Error::Remote(e.to_string()))
+            }
+
+            fn chmod(&mut self, path: &str, mode: u32) -> $crate::error::Result<()> {
+                self.inner
+                    .site(format!("CHMOD {mode:o} {path}"))
+                    .map(|_| ())
+                    .map_err(|e| $crate::error::Error::Remote(e.to_string()))
+            }
+
+            fn create_file(&mut self, path: &str) -> $crate::error::Result<()> {
+                // FTP has no exclusive create, so refuse when the file exists.
+                if self.inner.size(path).is_ok() {
+                    return Err($crate::error::Error::Remote(format!(
+                        "{path} already exists"
+                    )));
+                }
+                self.inner
+                    .put_file(path, &mut std::io::empty())
+                    .map(|_| ())
+                    .map_err(|e| $crate::error::Error::Remote(e.to_string()))
+            }
+
+            fn mkdir(&mut self, path: &str) -> $crate::error::Result<()> {
+                self.inner
+                    .mkdir(path)
+                    .map_err(|e| $crate::error::Error::Remote(e.to_string()))
+            }
+
             fn keep_alive(&mut self) -> $crate::error::Result<()> {
                 self.inner
                     .noop()

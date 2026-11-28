@@ -5,9 +5,10 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Protocol {
+    #[default]
     Sftp,
     Ftp,
     Ftps,
@@ -81,7 +82,7 @@ pub enum LogonType {
 }
 
 /// Credentials provided at connect time. Never logged or persisted as-is.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionRequest {
     pub protocol: Protocol,
@@ -162,6 +163,7 @@ pub struct Session {
     pub id: String,
     pub protocol: Protocol,
     pub host: String,
+    pub port: u16,
     pub username: String,
     pub cwd: String,
 }

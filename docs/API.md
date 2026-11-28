@@ -23,7 +23,7 @@ interface ConnectionRequest {
   privateKey?: string;     // SFTP key auth (PEM contents)
   passphrase?: string;     // key passphrase
 }
-interface Session { id: string; protocol: Protocol; host: string; username: string; cwd: string }
+interface Session { id: string; protocol: Protocol; host: string; port: number; username: string; cwd: string }
 ```
 The request also accepts optional `ftpEncryption`, `ftpMode`, `acceptInvalidCert`,
 `timeoutSecs`, `retries`, `retryDelaySecs`, a `proxy` object
@@ -51,10 +51,32 @@ Closes and drops a session. No error if already gone.
 ### `listRemote(sessionId: string, path: string) → DirEntry[]`
 Lists a remote directory. Errors: `SESSION_NOT_FOUND`, `REMOTE`.
 
+### `deleteRemote(sessionId, path, recursive?) → void`
+Deletes a remote file or empty directory. With `recursive: true` a directory is
+removed with everything in it, depth-first; symlinks are removed, never followed.
+SFTP, FTP and FTPS. Errors: `SESSION_NOT_FOUND`, `REMOTE`.
+
+### `renameRemote(sessionId, from, to) → void` / `mkdirRemote(sessionId, path) → void`
+Rename/move a remote path, or create a remote directory. SFTP, FTP and FTPS.
+
+### `chmodRemote(sessionId, path, mode, recursive?) → void`
+Set permission bits (`mode` as a number, e.g. `0o755`; at most `0o7777`). With
+`recursive` ("all" | "files" | "dirs") a folder's contents change too,
+depth-first; symlinks are skipped. SFTP uses setstat, FTP `SITE CHMOD`.
+Errors: `SESSION_NOT_FOUND`, `INVALID`, `REMOTE`.
+
+### `createRemoteFile(sessionId, path) → void`
+Create an empty file. Never overwrites: SFTP opens exclusively, FTP checks
+`SIZE` first. Errors: `SESSION_NOT_FOUND`, `REMOTE`.
+
 ## Local filesystem
 
 ### `listLocal(path: string) → DirEntry[]`
 Lists a local directory. Errors: `IO`.
+
+### `createLocalFile(path) → void` / `saveTextFile(path, contents) → void`
+Create an empty local file (fails if one exists), or write text to a path picked
+with the save dialog (used for terminal transcripts).
 
 ### `homeDir() → string`
 Returns the user's home directory. Errors: `INVALID`.
@@ -94,6 +116,32 @@ interface DirEntry {
   modified?: string; permissions?: string; owner?: string;
 }
 ```
+
+## SSH terminal
+
+Opens a shell on an SSH (SFTP) server over its own connection. Auth, proxy and
+host-key trust-on-first-use work exactly as for file sessions.
+
+### `terminalOpen(target, cols, rows, onMessage) → string`
+`target` says where the login comes from:
+```ts
+type TermTarget =
+  | { kind: "session"; sessionId: string }        // an open SFTP session
+  | { kind: "site"; siteId: string; password?: string;
+      proxy?: ProxyConfig; useAgent?: boolean; timeoutSecs?: number } // saved site
+  | { kind: "direct"; req: ConnectionRequest };   // typed quick-connect login
+```
+For `site`, secrets are read from the keychain in Rust and never reach the UI.
+Returns a terminal id. Output streams to `onMessage` (a Tauri `Channel`) as
+`ArrayBuffer` chunks; the string `"exit"` arrives once when the shell ends.
+Errors: `SESSION_NOT_FOUND`, `INVALID` (not SFTP, unknown site), `CONNECTION`,
+`AUTH`, `HOST_KEY_MISMATCH`.
+
+### `terminalWrite(id, data) → void` / `terminalResize(id, cols, rows) → void`
+Send keystrokes (UTF-8) or a new PTY size. Error: `INVALID` for an unknown id.
+
+### `terminalClose(id) → void`
+Closes the shell and its SSH connection. Unknown ids are ignored.
 
 ## Transfers
 
@@ -168,6 +216,7 @@ interface LogEntry { timestamp: string; level: "info"|"warn"|"error"|"debug"; me
 ### `listSites() → Site[]`
 ### `saveSite(site, secret?) → Site`  - `secret` (if given) is stored in the keychain.
 ### `deleteSite(id) → void`  - also removes the keychain secret.
+### `duplicateSite(id) → Site`  - copy named "<name> (copy)", keychain secret included.
 
 ```ts
 interface Site {

@@ -5,9 +5,9 @@
  * The full contract (parameters, return shapes, errors, events) is documented in
  * docs/API.md. All commands reject with an `ApiError` on failure.
  */
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { ask, open } from "@tauri-apps/plugin-dialog";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { check as checkTauriUpdate } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import type {
@@ -20,6 +20,7 @@ import type {
   Session,
   Site,
   Transfer,
+  TermTarget,
   TransferProgressEvent,
 } from "./types";
 
@@ -104,6 +105,12 @@ export async function pickFiles(): Promise<string[]> {
 }
 
 /** Open the native folder picker. Returns the absolute path, or `null` if cancelled. */
+/** Native "Save as" dialog; returns the chosen path or null. */
+export async function pickSavePath(defaultPath: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  return save({ defaultPath });
+}
+
 export async function pickDirectory(defaultPath?: string): Promise<string | null> {
   if (!isTauri()) return null;
   const selected = await open({
@@ -177,6 +184,27 @@ export const api = {
   listRemote: (sessionId: string, path: string) =>
     call<DirEntry[]>("list_remote", { sessionId, path }),
 
+  /* ------------------------------------------------------------ Terminal */
+  /**
+   * Open an SSH shell: on an open session's server, a saved site, or a typed
+   * login. `onMessage` receives output as an ArrayBuffer, then "exit" at the end.
+   */
+  // async so a setup failure (e.g. no Tauri IPC) rejects instead of throwing.
+  terminalOpen: async (
+    target: TermTarget,
+    cols: number,
+    rows: number,
+    onMessage: (msg: ArrayBuffer | string) => void,
+  ) => {
+    const onData = new Channel<ArrayBuffer | string>();
+    onData.onmessage = onMessage;
+    return call<string>("terminal_open", { target, cols, rows, onData });
+  },
+  terminalWrite: (id: string, data: string) => call<void>("terminal_write", { id, data }),
+  terminalResize: (id: string, cols: number, rows: number) =>
+    call<void>("terminal_resize", { id, cols, rows }),
+  terminalClose: (id: string) => call<void>("terminal_close", { id }),
+
   /* ------------------------------------------------------------ Local FS */
   listLocal: (path: string) => call<DirEntry[]>("list_local", { path }),
   /** The user's home directory, used as the default local root. */
@@ -217,16 +245,35 @@ export const api = {
   listTransfers: () => call<Transfer[]>("list_transfers"),
 
   /* ------------------------------------------------------ Remote FS ops */
-  deleteRemote: (sessionId: string, path: string) =>
-    call<void>("delete_remote", { sessionId, path }),
+  /** `recursive` deletes a folder with its contents (FileZilla behaviour). */
+  deleteRemote: (sessionId: string, path: string, recursive = false) =>
+    call<void>("delete_remote", { sessionId, path, recursive }),
   renameRemote: (sessionId: string, from: string, to: string) =>
     call<void>("rename_remote", { sessionId, from, to }),
   mkdirRemote: (sessionId: string, path: string) => call<void>("mkdir_remote", { sessionId, path }),
+  /**
+   * Change remote permissions (e.g. 0o755). `recursive` also applies it inside a
+   * folder: "all", "files" (files only) or "dirs" (folders only).
+   */
+  chmodRemote: (
+    sessionId: string,
+    path: string,
+    mode: number,
+    recursive?: "all" | "files" | "dirs",
+  ) => call<void>("chmod_remote", { sessionId, path, mode, recursive }),
+  /** Create an empty remote file (never overwrites). */
+  createRemoteFile: (sessionId: string, path: string) =>
+    call<void>("create_remote_file", { sessionId, path }),
 
   /* ------------------------------------------------------- Local FS ops */
   deleteLocal: (path: string) => call<void>("delete_local", { path }),
   renameLocal: (from: string, to: string) => call<void>("rename_local", { from, to }),
   mkdirLocal: (path: string) => call<void>("mkdir_local", { path }),
+  /** Create an empty local file (fails if it exists). */
+  createLocalFile: (path: string) => call<void>("create_local_file", { path }),
+  /** Write text to a path chosen with `pickSavePath`. */
+  saveTextFile: (path: string, contents: string) =>
+    call<void>("save_text_file", { path, contents }),
   revealInFinder: (path: string) => call<void>("reveal_in_finder", { path }),
   /** Open a local path with the OS default application. */
   openPath: (path: string) => call<void>("open_path", { path }),
@@ -342,6 +389,8 @@ export const api = {
     secret?: string,
   ) => call<Site>("save_site", { site, secret }),
   deleteSite: (id: string) => call<void>("delete_site", { id }),
+  /** Copy a site as "<name> (copy)", including its keychain secret. */
+  duplicateSite: (id: string) => call<Site>("duplicate_site", { id }),
 };
 
 /* -------------------------------------------------------------- Events */

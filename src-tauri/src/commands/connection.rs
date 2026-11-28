@@ -95,6 +95,7 @@ pub async fn connect(req: ConnectionRequest, state: State<'_, AppState>) -> Resu
     let meta = Session {
         id: Uuid::new_v4().to_string(),
         protocol: req.protocol,
+        port: req.port,
         host: req.host,
         username: req.username,
         cwd,
@@ -126,6 +127,29 @@ pub async fn disconnect(session_id: String, state: State<'_, AppState>) -> Resul
         let _ = tauri::async_runtime::spawn_blocking(move || entry.pool.disconnect_all()).await;
     }
     Ok(())
+}
+
+/// A saved site's `(password, private_key, passphrase)`, resolved server-side so
+/// secrets never reach the UI. Empty secrets count as absent. For Key logon the
+/// stored secret is the key *passphrase*; otherwise it's the password. A
+/// one-shot `password_override` (entered at connect time) wins.
+pub(crate) fn site_secrets(
+    site: &crate::models::Site,
+    password_override: Option<String>,
+) -> Result<(Option<String>, Option<String>, Option<String>)> {
+    let secret = password_override
+        .filter(|s| !s.is_empty())
+        .or(keychain::get_secret(&site.id)?)
+        .filter(|s| !s.is_empty());
+    if site.logon_type != LogonType::Key {
+        return Ok((secret, None, None));
+    }
+    let path = site.private_key_path.clone().ok_or_else(|| {
+        Error::Invalid("this site uses key auth but has no key file path saved".into())
+    })?;
+    let key = std::fs::read_to_string(&path)
+        .map_err(|e| Error::Invalid(format!("could not read key file {path}: {e}")))?;
+    Ok((None, Some(key), secret))
 }
 
 /// Connect to a saved site using its stored credentials.
@@ -171,24 +195,7 @@ pub async fn connect_site(
         let _ = state.sites.upsert(updated);
     }
 
-    // Treat empty-string secrets the same as absent (saved without a secret).
-    // For Key logon the stored secret is the key *passphrase*; otherwise it's the
-    // password. An explicit one-shot override (entered at connect time) wins.
-    let secret = password_override
-        .filter(|s| !s.is_empty())
-        .or(keychain::get_secret(&site_id)?)
-        .filter(|s| !s.is_empty());
-
-    let (password, private_key, passphrase) = if site.logon_type == LogonType::Key {
-        let path = site.private_key_path.clone().ok_or_else(|| {
-            Error::Invalid("this site uses key auth but has no key file path saved".into())
-        })?;
-        let key = std::fs::read_to_string(&path)
-            .map_err(|e| Error::Invalid(format!("could not read key file {path}: {e}")))?;
-        (None, Some(key), secret)
-    } else {
-        (secret, None, None)
-    };
+    let (password, private_key, passphrase) = site_secrets(&site, password_override)?;
 
     let req = ConnectionRequest {
         protocol: site.protocol,
@@ -264,6 +271,7 @@ pub async fn connect_site(
     let meta = Session {
         id: Uuid::new_v4().to_string(),
         protocol: site.protocol,
+        port: site.port,
         host: site.host,
         username: site.username,
         cwd,
@@ -597,9 +605,62 @@ pub async fn list_remote(
         .map_err(|e| Error::Remote(e.to_string()))?
 }
 
-/// Delete a file or empty directory on the remote.
+/// Delete a remote file or empty directory; with `recursive`, a directory is
+/// removed along with its contents.
 #[tauri::command]
 pub async fn delete_remote(
+    session_id: String,
+    path: String,
+    recursive: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    let client = state
+        .client(&session_id)
+        .ok_or(Error::SessionNotFound(session_id))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut c = client.lock();
+        if recursive.unwrap_or(false) {
+            c.delete_tree(&path)
+        } else {
+            c.delete(&path)
+        }
+    })
+    .await
+    .map_err(|e| Error::Remote(e.to_string()))?
+}
+
+/// Change remote permissions to `mode` (e.g. 0o755). `recursive` applies it
+/// inside a folder too: "all", "files" (files only) or "dirs" (folders only).
+#[tauri::command]
+pub async fn chmod_remote(
+    session_id: String,
+    path: String,
+    mode: u32,
+    recursive: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    if mode > 0o7777 {
+        return Err(Error::Invalid(format!("invalid permissions {mode:o}")));
+    }
+    let client = state
+        .client(&session_id)
+        .ok_or(Error::SessionNotFound(session_id))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut c = client.lock();
+        match recursive.as_deref() {
+            None => c.chmod(&path, mode),
+            Some("files") => c.chmod_tree(&path, mode, true, false),
+            Some("dirs") => c.chmod_tree(&path, mode, false, true),
+            Some(_) => c.chmod_tree(&path, mode, true, true),
+        }
+    })
+    .await
+    .map_err(|e| Error::Remote(e.to_string()))?
+}
+
+/// Create an empty remote file (never overwrites an existing one).
+#[tauri::command]
+pub async fn create_remote_file(
     session_id: String,
     path: String,
     state: State<'_, AppState>,
@@ -607,7 +668,7 @@ pub async fn delete_remote(
     let client = state
         .client(&session_id)
         .ok_or(Error::SessionNotFound(session_id))?;
-    tauri::async_runtime::spawn_blocking(move || client.lock().delete(&path))
+    tauri::async_runtime::spawn_blocking(move || client.lock().create_file(&path))
         .await
         .map_err(|e| Error::Remote(e.to_string()))?
 }

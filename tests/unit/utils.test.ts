@@ -5,6 +5,8 @@ import {
   formatLogTime,
   formatSpeed,
   logDateKey,
+  permsToOctal,
+  remoteUrl,
   scopeColor,
   setByteFormat,
 } from "@/lib/utils";
@@ -56,5 +58,27 @@ describe("cn", () => {
   it("merges and de-dupes tailwind classes", () => {
     expect(cn("px-2", "px-4")).toBe("px-4");
     expect(cn("text-fg", false && "hidden", "font-bold")).toBe("text-fg font-bold");
+  });
+});
+
+describe("permsToOctal", () => {
+  it("reads ls-style permissions from SFTP and FTP listings", () => {
+    expect(permsToOctal("drwxr-xr-x")).toBe("755");
+    expect(permsToOctal("-rw-r--r--")).toBe("644");
+    expect(permsToOctal("rwx------")).toBe("700");
+    expect(permsToOctal("-rwsr-xr-t")).toBe("755");
+    expect(permsToOctal(undefined)).toBeNull();
+    expect(permsToOctal("0644")).toBeNull();
+  });
+});
+
+describe("remoteUrl", () => {
+  it("omits default ports and passwords, and encodes the path", () => {
+    const s = { protocol: "sftp", host: "example.com", port: 22, username: "deploy" };
+    expect(remoteUrl(s, "/var/www/a b.txt")).toBe("sftp://deploy@example.com/var/www/a%20b.txt");
+    expect(remoteUrl({ ...s, port: 2222 }, "/x")).toBe("sftp://deploy@example.com:2222/x");
+    expect(remoteUrl({ ...s, username: "me@site.com" }, "/")).toBe(
+      "sftp://me%40site.com@example.com/",
+    );
   });
 });

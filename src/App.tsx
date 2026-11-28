@@ -12,6 +12,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  SquareTerminal,
   Unplug,
   X,
 } from "lucide-react";
@@ -20,6 +21,8 @@ import { ConnectionBar } from "./components/ConnectionBar";
 import { FileBrowser } from "./components/FileBrowser";
 import { TransferQueue } from "./components/TransferQueue";
 import { LogsPanel } from "./components/LogsPanel";
+import { PermissionsDialog, type ChmodResult } from "./components/PermissionsDialog";
+import { TerminalView } from "./components/TerminalView";
 import { GlobalLogsPanel, GlobalQueuePanel } from "./components/GlobalPanels";
 import { SettingsModal, type SettingsCategory } from "./components/SettingsModal";
 import { Onboarding } from "./components/Onboarding";
@@ -55,7 +58,7 @@ import {
 import { parseFileZillaSites } from "./lib/filezillaImport";
 import { NEW_SITE_REQUEST, useStore } from "./store/useStore";
 import { useSettings } from "./store/useSettings";
-import { setByteFormat, setDateTimeFormat } from "./lib/utils";
+import { remoteUrl, setByteFormat, setDateTimeFormat } from "./lib/utils";
 import { setLocale } from "./lib/i18n";
 import type {
   DirEntry,
@@ -64,6 +67,7 @@ import type {
   ReleaseInfo,
   Session,
   Site,
+  TermTarget,
   Transfer,
 } from "./lib/types";
 
@@ -218,6 +222,8 @@ export default function App() {
   const [updateReady, setUpdateReady] = useState(false);
   // TEMP: always show onboarding on launch. For once-only, init from `!onboardingSeen`.
   const [showOnboarding, setShowOnboarding] = useState(true);
+  /** Step the tour opens on; "terminal" when replayed from "What's new". */
+  const [tourStart, setTourStart] = useState<"terminal" | undefined>();
   const [bottomExpanded, setBottomExpanded] = useState(true);
   // Global Logs / Queue views opened as their own closable top tabs.
   const [activePanel, setActivePanel] = useState<"logs" | "queue" | null>(null);
@@ -236,6 +242,7 @@ export default function App() {
   const [certPrompt, setCertPrompt] = useState<CertPrompt | null>(null);
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPrompt | null>(null);
   const [editConflict, setEditConflict] = useState<EditConflict | null>(null);
+  const [chmodEntry, setChmodEntry] = useState<DirEntry | null>(null);
   const newMenuRef = useRef<HTMLDivElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
   const conflictResolver = useRef<((r: ConflictResolution) => void) | null>(null);
@@ -294,6 +301,7 @@ export default function App() {
     proxyPort,
     proxyUser,
     proxyPass,
+    terminalSeen,
   } = useSettings();
   // Apply the byte/date-format and locale preferences before any child renders.
   setByteFormat(filesizeFormat);
@@ -713,6 +721,7 @@ export default function App() {
         id: "demo",
         protocol: "sftp",
         host: "demo.wpengine.com",
+        port: 22,
         username: "demo",
         cwd: "/home/john_doe/public_html",
       },
@@ -908,6 +917,61 @@ export default function App() {
       setConnecting(false);
       setBusySiteId(null);
     }
+  };
+
+  // A standalone SSH tab: its own connection, no file session or panes.
+  const openSshTab = (ssh: TermTarget, title: string) => {
+    if (!isTauri()) {
+      addLog("info", `Demo: SSH to ${title}`);
+      return;
+    }
+    addTab({
+      // Not crypto.randomUUID(): it needs a secure context on every webview.
+      id: `ssh-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      title,
+      session: null,
+      remotePath: "",
+      remoteEntries: [],
+      terminal: true,
+      showTerminal: true,
+      ssh,
+    });
+    setActivePanel(null);
+    if (!terminalSeen) set("terminalSeen", true);
+  };
+
+  // Termius-style: open a shell on a saved SFTP site without a file session.
+  const handleOpenTerminal = async (site: Site) => {
+    let password: string | undefined;
+    if (siteNeedsPassword(site) && !site.hasStoredSecret) {
+      const res = await askPassword({ name: site.name, target: `${site.username}@${site.host}` });
+      if (!res) return;
+      password = res.password;
+      if (res.remember) await persistSitePassword(site, res.password).catch(() => undefined);
+    }
+    openSshTab(
+      {
+        kind: "site",
+        siteId: site.id,
+        password,
+        proxy,
+        useAgent: useSshAgent,
+        timeoutSecs: connectionTimeout,
+      },
+      `ssh ${site.username}@${site.host}`,
+    );
+  };
+
+  // SSH from the quick-connect bar with a typed login (Save stores it as a site).
+  const handleSshFromBar = (req: ConnReq) => {
+    const host = cleanHost(req.host);
+    openSshTab(
+      {
+        kind: "direct",
+        req: { ...req, host, proxy, useAgent: useSshAgent, timeoutSecs: connectionTimeout },
+      },
+      `ssh ${req.username}@${host}`,
+    );
   };
 
   // Disconnect from a Site Manager row, showing a spinner on that row while it
@@ -1236,7 +1300,7 @@ export default function App() {
 
   const handleDeleteRemote = async (entry: DirEntry) => {
     if (!session) return;
-    await api.deleteRemote(session.id, entry.path);
+    await api.deleteRemote(session.id, entry.path, entry.kind === "directory");
     addLog("info", `Deleted ${entry.path}`, sessionLabel(session));
     await navigateRemote(remotePath);
   };
@@ -1267,6 +1331,48 @@ export default function App() {
     addLog("info", `Created folder ${joinPath(parentDir, name)}`, sessionLabel(session));
     await navigateRemote(remotePath);
   };
+
+  const handleCreateFileLocal = async (parentDir: string, name: string) => {
+    await api.createLocalFile(joinPath(parentDir, name));
+    await navigateLocal(localPath);
+  };
+
+  const handleCreateFileRemote = async (parentDir: string, name: string) => {
+    if (!session) return;
+    await api.createRemoteFile(session.id, joinPath(parentDir, name));
+    addLog("info", `Created file ${joinPath(parentDir, name)}`, sessionLabel(session));
+    await navigateRemote(remotePath);
+  };
+
+  const handleCopyUrl = (entry: DirEntry) => {
+    if (!session) return;
+    const url = remoteUrl(session, entry.path);
+    navigator.clipboard
+      .writeText(url)
+      .then(() => addLog("info", `Copied ${url}`))
+      .catch((err) => addLog("error", `Could not copy URL: ${fmtErr(err)}`));
+  };
+
+  const resolveChmod = async (r: ChmodResult | null) => {
+    const entry = chmodEntry;
+    setChmodEntry(null);
+    if (!r || !entry || !session) return;
+    const mode = r.mode.toString(8);
+    try {
+      await api.chmodRemote(session.id, entry.path, r.mode, r.recursive);
+      const scope = r.recursive ? ` (recursive: ${r.recursive})` : "";
+      addLog("info", `Set permissions of ${entry.path} to ${mode}${scope}`, sessionLabel(session));
+      await navigateRemote(remotePath);
+    } catch (err) {
+      addLog("error", `Could not change permissions of ${entry.path}: ${fmtErr(err)}`);
+    }
+  };
+
+  // Pane file ops report failures in the message log instead of only the console.
+  const logged =
+    <A extends unknown[]>(fn: (...args: A) => Promise<void>) =>
+    (...args: A) =>
+      fn(...args).catch((err) => addLog("error", fmtErr(err)));
 
   const handleRevealInFinder = (path: string) => {
     if (!isTauri()) return;
@@ -1376,20 +1482,6 @@ export default function App() {
 
   // ─── Render ────────────────────────────────────────────────────────────────
 
-  // TEMP: onboarding shows on every launch (dismiss hides it for this session only).
-  // To restore once-only: re-add `onboardingSeen` to the useSettings destructure and
-  // change the condition below to `!onboardingSeen`.
-  if (showOnboarding) {
-    return (
-      <Onboarding
-        onContinue={() => {
-          setShowOnboarding(false);
-          set("onboardingSeen", true);
-        }}
-      />
-    );
-  }
-
   return (
     <div className="flex h-screen flex-col bg-bg text-fg">
       <header className="flex items-center justify-between border-b border-border bg-surface px-4 py-2">
@@ -1465,6 +1557,16 @@ export default function App() {
           onConnectSite={handleConnectSite}
           onSaveSite={handleSaveSite}
           onDeleteSite={handleDeleteSite}
+          onDuplicateSite={(site) => {
+            if (!isTauri()) return;
+            api
+              .duplicateSite(site.id)
+              .then(async (copy) => {
+                setSites(await api.listSites());
+                addLog("info", `Duplicated site: ${copy.name}`, "System");
+              })
+              .catch((err) => addLog("error", fmtErr(err), "System"));
+          }}
           onImportFileZilla={handleImportFileZilla}
           onDisconnect={handleDisconnectSite}
           connectedSiteSessions={siteConnections}
@@ -1472,6 +1574,11 @@ export default function App() {
           onShowQueue={() => openPanel("queue")}
           onShowLogs={() => openPanel("logs")}
           onOpenSettings={() => openSettings()}
+          onOpenTerminal={(site) => void handleOpenTerminal(site)}
+          onShowWhatsNew={() => {
+            setTourStart("terminal");
+            setShowOnboarding(true);
+          }}
         />
 
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -1499,6 +1606,30 @@ export default function App() {
                     {/* Green live indicator */}
                     <span className="h-2 w-2 shrink-0 rounded-full bg-green-500 shadow-[0_0_4px_1px_rgba(34,197,94,0.5)]" />
                     <span className="max-w-36 truncate">{tab.title}</span>
+                    {tab.ssh && <SquareTerminal size={12} className="shrink-0 text-accent" />}
+                    {tab.session?.protocol === "sftp" && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          selectSessionTab(tab.id);
+                          updateTab(tab.id, { terminal: true, showTerminal: !tab.showTerminal });
+                          if (!terminalSeen) set("terminalSeen", true);
+                        }}
+                        title={
+                          tab.showTerminal
+                            ? "Show files"
+                            : terminalSeen
+                              ? "SSH terminal"
+                              : "New: open an SSH terminal on this server"
+                        }
+                        className={`relative shrink-0 rounded p-0.5 hover:bg-muted hover:text-fg ${tab.showTerminal ? "text-accent" : "text-subtle"}`}
+                      >
+                        <SquareTerminal size={12} />
+                        {!terminalSeen && (
+                          <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-accent" />
+                        )}
+                      </button>
+                    )}
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1650,11 +1781,12 @@ export default function App() {
             />
           ) : activePanel === "logs" ? (
             <GlobalLogsPanel logs={historyLogs} />
-          ) : (
+          ) : activeTab?.showTerminal ? null : (
             <>
               <ConnectionBar
                 onConnect={handleConnect}
                 onSave={handleSaveFromBar}
+                onSsh={handleSshFromBar}
                 connecting={connecting}
                 saving={saving}
               />
@@ -1675,9 +1807,10 @@ export default function App() {
                       onNavigateUp={navUpLocal}
                       onTransfer={(e) => handleUpload(e)}
                       onRefresh={handleRefreshLocal}
-                      onDelete={handleDeleteLocal}
-                      onRename={handleRenameLocal}
-                      onMkdir={handleMkdirLocal}
+                      onDelete={logged(handleDeleteLocal)}
+                      onRename={logged(handleRenameLocal)}
+                      onMkdir={logged(handleMkdirLocal)}
+                      onCreateFile={logged(handleCreateFileLocal)}
                       onRevealInFinder={handleRevealInFinder}
                       onOpenFile={handleOpenLocalFile}
                       onOpenFileWith={handleOpenLocalFileWith}
@@ -1736,9 +1869,12 @@ export default function App() {
                       onNavigateUp={navUpRemote}
                       onTransfer={(e) => handleDownload(e)}
                       onRefresh={handleRefreshRemote}
-                      onDelete={handleDeleteRemote}
-                      onRename={handleRenameRemote}
-                      onMkdir={handleMkdirRemote}
+                      onDelete={logged(handleDeleteRemote)}
+                      onRename={logged(handleRenameRemote)}
+                      onMkdir={logged(handleMkdirRemote)}
+                      onCreateFile={logged(handleCreateFileRemote)}
+                      onChmod={setChmodEntry}
+                      onCopyUrl={handleCopyUrl}
                       onOpenFile={handleOpenRemoteFile}
                       onOpenFileWith={handleOpenRemoteFileWith}
                       paneKind="remote"
@@ -1805,6 +1941,28 @@ export default function App() {
               </div>
             </>
           )}
+          {/* SSH terminals render outside the panel switch so their shells
+              survive switching tabs or opening the global Logs/Queue. */}
+          {tabs.map((t) => {
+            const target: TermTarget | undefined =
+              t.ssh ?? (t.session ? { kind: "session", sessionId: t.session.id } : undefined);
+            return (
+              t.terminal &&
+              target && (
+                <TerminalView
+                  key={t.id}
+                  target={target}
+                  hidden={!!activePanel || t.id !== activeTabId || !t.showTerminal}
+                  // A standalone SSH tab closes with its shell; a file tab goes back to files.
+                  onExit={() =>
+                    t.ssh
+                      ? closeTab(t.id)
+                      : updateTab(t.id, { terminal: false, showTerminal: false })
+                  }
+                />
+              )
+            );
+          })}
         </main>
         <AssistantPanel
           open={showAssistant}
@@ -1860,7 +2018,22 @@ export default function App() {
       <OverwriteDialog conflict={conflict} onResolve={resolveConflict} />
       <CertTrustDialog prompt={certPrompt} onResolve={resolveCertTrust} />
       <PasswordPromptDialog prompt={passwordPrompt} onResolve={resolvePassword} />
+      <PermissionsDialog entry={chmodEntry} onResolve={(r) => void resolveChmod(r)} />
       <AlreadyEditingDialog conflict={editConflict} onResolve={resolveEditConflict} />
+      {/* An overlay (not an early return) so replaying the tour keeps live
+          sessions and terminals mounted underneath. */}
+      {showOnboarding && (
+        <div className="fixed inset-0 z-[60]">
+          <Onboarding
+            startAt={tourStart}
+            onContinue={() => {
+              setShowOnboarding(false);
+              setTourStart(undefined);
+              set("onboardingSeen", true);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildRequest,
+  cleanCommand,
+  SHELL_PROMPT,
   parseResponse,
   isWriteTool,
   providerById,
@@ -119,5 +121,37 @@ describe("agent provider adapters", () => {
     expect(() => validateToolArgs("download_items", { remotePaths: [] })).toThrow();
     // Control characters are rejected.
     expect(() => validateToolArgs("open_remote_directory", { path: "/a\u0001b" })).toThrow();
+  });
+});
+
+describe("terminal plain-English commands", () => {
+  it("builds a tool-free request with the shell prompt", () => {
+    const { body } = buildRequest(
+      "openai",
+      "m",
+      "",
+      [{ role: "user", text: "disk" }],
+      SHELL_PROMPT,
+      [],
+    );
+    expect(body).not.toHaveProperty("tools");
+    expect(body).not.toHaveProperty("tool_choice");
+    const a = buildRequest(
+      "anthropic",
+      "m",
+      "",
+      [{ role: "user", text: "disk" }],
+      SHELL_PROMPT,
+      [],
+    );
+    expect(a.body).toMatchObject({ system: SHELL_PROMPT });
+    expect(a.body).not.toHaveProperty("tools");
+  });
+
+  it("cleans replies so they can never press Enter", () => {
+    expect(cleanCommand("df -h /var/www")).toBe("df -h /var/www");
+    expect(cleanCommand("```bash\n$ cd /var/www\nls -la\n```")).toBe("cd /var/www && ls -la");
+    expect(cleanCommand("rm -rf /\r\u0003\u001b[A")).toBe("rm -rf /[A");
+    expect(cleanCommand("ls\n")).not.toMatch(/[\r\n]/);
   });
 });

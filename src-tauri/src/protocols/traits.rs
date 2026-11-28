@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::error::Result;
-use crate::models::DirEntry;
+use crate::models::{DirEntry, EntryKind};
 
 /// Progress callback: `(bytes_transferred_so_far, total_bytes) -> keep_going`.
 ///
@@ -47,6 +47,51 @@ pub trait RemoteFs: Send {
     fn delete(&mut self, _path: &str) -> Result<()> {
         Err(crate::error::Error::Remote(
             "delete not supported by this protocol".into(),
+        ))
+    }
+
+    /// Delete a directory and everything under it, depth-first (FileZilla's
+    /// "delete folder"). Only `Directory` entries are descended into, so a
+    /// symlink is removed itself and its target is never touched.
+    fn delete_tree(&mut self, path: &str) -> Result<()> {
+        for e in self.list(path)? {
+            if matches!(e.kind, EntryKind::Directory) {
+                self.delete_tree(&e.path)?;
+            } else {
+                self.delete(&e.path)?;
+            }
+        }
+        self.delete(path)
+    }
+
+    /// Change permission bits (e.g. `0o755`).
+    fn chmod(&mut self, _path: &str, _mode: u32) -> Result<()> {
+        Err(crate::error::Error::Remote(
+            "changing permissions is not supported by this protocol".into(),
+        ))
+    }
+
+    /// chmod a folder and its contents, depth-first: children before the folder,
+    /// so a restrictive mode can't lock the walk out. `files` / `dirs` pick what
+    /// gets the mode (FileZilla's "apply to"). Symlinks are skipped, never followed.
+    fn chmod_tree(&mut self, path: &str, mode: u32, files: bool, dirs: bool) -> Result<()> {
+        for e in self.list(path)? {
+            match e.kind {
+                EntryKind::Directory => self.chmod_tree(&e.path, mode, files, dirs)?,
+                EntryKind::File if files => self.chmod(&e.path, mode)?,
+                _ => {}
+            }
+        }
+        if dirs {
+            self.chmod(path, mode)?;
+        }
+        Ok(())
+    }
+
+    /// Create an empty file, without truncating an existing one.
+    fn create_file(&mut self, _path: &str) -> Result<()> {
+        Err(crate::error::Error::Remote(
+            "creating files is not supported by this protocol".into(),
         ))
     }
 

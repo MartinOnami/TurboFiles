@@ -120,6 +120,8 @@ export interface Settings {
   agentBaseUrl: string;
   /** Whether the first-run welcome/onboarding screen has been dismissed. */
   onboardingSeen: boolean;
+  /** Whether the SSH terminal button has been used (hides its "new" dot). */
+  terminalSeen: boolean;
   /** Ids of sites the user has bookmarked. */
   bookmarks: string[];
 
@@ -189,6 +191,7 @@ export const useSettings = create<Settings>()(
       agentModel: "claude-3-5-sonnet-latest",
       agentBaseUrl: "",
       onboardingSeen: false,
+      terminalSeen: false,
       bookmarks: [],
       set: (key, value) => set({ [key]: value } as Partial<Settings>),
       toggleBookmark: (siteId) =>

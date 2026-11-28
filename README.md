@@ -20,9 +20,10 @@ memory desktop app that's pleasant to use.
 
 ## Features
 
-- **Protocols:** SFTP (password + key auth), FTP, FTPS (explicit TLS).
+- **Protocols:** SFTP (password, key, agent and keyboard-interactive auth), FTP, FTPS (explicit and implicit TLS).
 - **Dual-pane** local ↔ remote browsing with double-click transfers.
 - **Transfer queue** with live progress, speed, ETA, pause/resume/cancel.
+- **SSH terminal** *(new)*: open a shell on any SFTP server from its session tab.
 - **Site Manager** backed by SQLite; **secrets stored in the OS keychain**.
 - **Dark & light themes** that follow your system preference.
 - **Cross-platform:** macOS, Windows, Linux.

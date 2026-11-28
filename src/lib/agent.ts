@@ -423,6 +423,8 @@ export function buildRequest(
   model: string,
   baseUrl: string,
   msgs: AgentMsg[],
+  system: string = SYSTEM_PROMPT,
+  tools: ToolDef[] = TOOLS,
 ): BuiltRequest {
   if (provider === "anthropic") {
     return {
@@ -430,13 +432,15 @@ export function buildRequest(
       body: {
         model,
         max_tokens: 1500,
-        system: SYSTEM_PROMPT,
+        system,
         messages: toAnthropic(msgs),
-        tools: TOOLS.map((t) => ({
-          name: t.name,
-          description: t.description,
-          input_schema: t.parameters,
-        })),
+        ...(tools.length && {
+          tools: tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            input_schema: t.parameters,
+          })),
+        }),
       },
     };
   }
@@ -445,14 +449,39 @@ export function buildRequest(
     url: `${base}/chat/completions`,
     body: {
       model,
-      messages: [{ role: "system", content: SYSTEM_PROMPT }, ...toOpenAI(msgs)],
-      tools: TOOLS.map((t) => ({
-        type: "function",
-        function: { name: t.name, description: t.description, parameters: t.parameters },
-      })),
-      tool_choice: "auto",
+      messages: [{ role: "system", content: system }, ...toOpenAI(msgs)],
+      // OpenAI-compatible servers reject an empty tools list.
+      ...(tools.length && {
+        tools: tools.map((t) => ({
+          type: "function",
+          function: { name: t.name, description: t.description, parameters: t.parameters },
+        })),
+        tool_choice: "auto",
+      }),
     },
   };
+}
+
+/** System prompt for the terminal's plain-English bar. */
+export const SHELL_PROMPT = `You turn a plain-English request into ONE shell command for the user's SSH terminal on a Unix/Linux server. Reply with the command only: no explanation, no markdown, no code fences. Prefer read-only commands when the request is ambiguous. If it cannot be done with a shell command, reply with a single line starting with "# " that says why.`;
+
+/**
+ * Make a model reply safe to type at a shell prompt: unwrap code fences, drop a
+ * leading "$ ", join multi-line answers with "&&", and strip control characters.
+ * The result never contains a newline, so inserting it can never press Enter.
+ */
+export function cleanCommand(reply: string): string {
+  const fenced = reply.match(/```[^\n]*\n([\s\S]*?)```/);
+  const body = fenced ? fenced[1] : reply;
+  return (
+    body
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*\$\s+/, "").trim())
+      .filter(Boolean)
+      .join(" && ")
+      // eslint-disable-next-line no-control-regex -- stripping them is the point
+      .replace(/[\u0000-\u001f\u007f]/g, "")
+  );
 }
 
 /** Parse a provider response into assistant text + tool calls. */

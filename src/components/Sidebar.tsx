@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   Check,
+  Copy,
   Folder,
   FolderOpen,
   ListTree,
@@ -12,6 +13,8 @@ import {
   ScrollText,
   Search,
   Settings,
+  Sparkles,
+  SquareTerminal,
   Trash2,
   Unplug,
   UploadCloud,
@@ -122,6 +125,8 @@ export interface SidebarProps {
     password?: string,
   ) => Promise<void>;
   onDeleteSite: (siteId: string) => Promise<void>;
+  /** Save a copy of a site (with its stored password). */
+  onDuplicateSite: (site: Site) => void;
   /** Import sites from a FileZilla sitemanager.xml export. */
   onImportFileZilla: () => void;
   /** Disconnect a live session by its session id (siteId for spinner feedback). */
@@ -133,6 +138,10 @@ export interface SidebarProps {
   onShowQueue: () => void;
   onShowLogs: () => void;
   onOpenSettings: () => void;
+  /** Replay the feature tour from the newest features. */
+  onShowWhatsNew: () => void;
+  /** Connect an SFTP site (if needed) and open an SSH terminal on it. */
+  onOpenTerminal: (site: Site) => void;
 }
 
 type ContextMenuState = { site: Site; x: number; y: number };
@@ -141,6 +150,7 @@ export function Sidebar({
   onConnectSite,
   onSaveSite,
   onDeleteSite,
+  onDuplicateSite,
   onImportFileZilla,
   onDisconnect,
   connectedSiteSessions,
@@ -148,6 +158,8 @@ export function Sidebar({
   onShowQueue,
   onShowLogs,
   onOpenSettings,
+  onShowWhatsNew,
+  onOpenTerminal,
 }: SidebarProps) {
   const sites = useStore((s) => s.sites);
   const editSiteRequest = useStore((s) => s.editSiteRequest);
@@ -190,6 +202,12 @@ export function Sidebar({
         setBookmarksOnly(false);
         onShowLogs();
       },
+    },
+    {
+      icon: Sparkles,
+      label: "What's new",
+      active: false,
+      onClick: onShowWhatsNew,
     },
     {
       icon: Settings,
@@ -782,6 +800,17 @@ export function Sidebar({
                           <Plug size={12} />
                         </RowBtn>
                       )}
+                      {site.protocol === "sftp" && !busy && (
+                        <RowBtn
+                          title="Open SSH terminal"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenTerminal(site);
+                          }}
+                        >
+                          <SquareTerminal size={12} />
+                        </RowBtn>
+                      )}
                       <RowBtn title="Edit" onClick={(e) => startEdit(site, e)}>
                         <Pencil size={12} />
                       </RowBtn>
@@ -831,6 +860,17 @@ export function Sidebar({
                     <Plug size={12} className="text-subtle" /> Connect
                   </button>
                 )}
+                {ctxMenu.site.protocol === "sftp" && (
+                  <button
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-fg hover:bg-muted"
+                    onClick={() => {
+                      onOpenTerminal(ctxMenu.site);
+                      setCtxMenu(null);
+                    }}
+                  >
+                    <SquareTerminal size={12} className="text-subtle" /> Open SSH terminal
+                  </button>
+                )}
                 <button
                   className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-fg hover:bg-muted"
                   onClick={() => {
@@ -852,6 +892,15 @@ export function Sidebar({
                   }}
                 >
                   <Pencil size={12} className="text-subtle" /> Edit
+                </button>
+                <button
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-fg hover:bg-muted"
+                  onClick={() => {
+                    onDuplicateSite(ctxMenu.site);
+                    setCtxMenu(null);
+                  }}
+                >
+                  <Copy size={12} className="text-subtle" /> Duplicate
                 </button>
                 <div className="my-1 border-t border-border" />
                 <button
